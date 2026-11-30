@@ -57,7 +57,7 @@ ctest --test-dir build-test --output-on-failure
 python <SDK>\tools\extensions\pulse_ext.py --json test . --strict-resources
 ```
 
-加 `--smoke-commands` 会真的触发命令。**注意**：默认那条命令会拉起 TortoiseSVN 图形界面并等你关窗，headless 场景下会超时。要无界面地验证执行链路，用 `--invoke-command <id> --directory <一个安全的空目录>` 并把命令临时改成命令行程序。
+加 `--smoke-commands` 会真的触发已注册的命令。本包不预置命令，全新安装时列表为空，所以冒烟测试不会执行任何东西。要验证执行链路，先在设置页加一条指向命令行程序的命令，再用 `--invoke-command <id> --directory <一个安全的空目录>` 触发；指向图形程序（如 TortoiseSVN）会弹窗等你关闭，headless 场景下会超时。
 
 `--strict-resources` 会把「查询了接口但没在 manifest 声明对应 `resources`」报成错误。本包声明的是 `context.read`、`operations.own`、`settings.own`。
 

@@ -47,7 +47,6 @@ public:
         });
 
         Settings().OnReady([this] {
-            SeedDefaults();
             SyncCommands();
             RefreshEditor();
         });
@@ -119,31 +118,6 @@ private:
     }
 
     std::vector<cmdstore::CustomCommand> Desired() { return cmdstore::Load(Settings()); }
-
-    // One working example on first run, so the toolbar button exists immediately.
-    void SeedDefaults() {
-        if (Settings().GetBool("seeded", false)) return;
-        (void)Settings().SetBool("seeded", true);
-        if (!Desired().empty()) return;
-        cmdstore::CustomCommand cmd;
-        cmd.id = "c1";
-        cmd.title = Text(Tr("SVN 更新当前目录", "SVN 更新目前目錄", "SVN update folder"));
-        cmd.exe = TortoiseProcPath();
-        cmd.args = "/command:update /path:\"{dir}\" /closeonend:1";
-        cmd.toolbar = true;
-        Put("seq", "1");
-        (void)Settings().Set(cmdstore::KeyFor(cmd.id), cmdstore::Serialize(cmd));
-        Put("index", cmd.id);
-        Put("cur", cmd.id);
-    }
-
-    static std::string TortoiseProcPath() {
-        const std::string installed = "C:\\Program Files\\TortoiseSVN\\bin\\TortoiseProc.exe";
-        const std::wstring wide = cmdrun::Widen(installed);
-        const DWORD attrs = GetFileAttributesW(wide.c_str());
-        if (attrs != INVALID_FILE_ATTRIBUTES && !(attrs & FILE_ATTRIBUTE_DIRECTORY)) return installed;
-        return "TortoiseProc.exe";
-    }
 
     std::string CurrentId() { return Settings().Get("cur"); }
 
