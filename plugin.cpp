@@ -48,13 +48,13 @@ public:
         });
 
         Settings().OnReady([this] {
-            HookPage();
             SyncCommands();
-            RefreshPage();
+            HookPage();
+            page_signature_ = Signature(Desired());
         });
         Settings().OnChanged([this] {
             SyncCommands();
-            RefreshPage();
+            RefreshPageIfChanged();
         });
         return PULSE_OK;
     }
@@ -63,7 +63,6 @@ public:
         group_ = Text(Name());
         applied_.clear();
         SyncCommands();
-        RefreshPage();
     }
 
     void OnStop() override {
@@ -74,6 +73,7 @@ public:
         applied_.clear();
         page_model_ = {};
         page_hooked_ = false;
+        page_signature_.clear();
     }
 
 private:
@@ -87,6 +87,7 @@ private:
         using namespace kit;
         std::vector<ModelNode> rows;
         const auto list = Desired();
+        selected_ = list.empty() ? 0 : std::min(selected_, list.size() - 1);
         if (list.empty()) {
             rows.push_back(Empty("list.empty", "icon:lines",
                                  Text(Tr("还没有命令", "還沒有命令", "No commands yet")),
@@ -111,7 +112,7 @@ private:
         rows.push_back(Live("hint", "hint"));
         return ModelTree(Page("page", {
             Section("commands", Text(Tr("命令", "命令", "Commands")), std::move(rows)),
-        }));
+        })).State("sel", std::to_string(selected_));
     }
 
     std::vector<cmdstore::CustomCommand> Desired() { return cmdstore::Load(Settings()); }
@@ -163,18 +164,26 @@ private:
         return index;
     }
 
+    void RefreshPageIfChanged() {
+        const auto sig = Signature(Desired());
+        if (sig == page_signature_) return;
+        page_signature_ = sig;
+        RefreshPage();
+    }
+
     void RefreshPage() {
-        if (!page_hooked_ || !page_model_.update) return;
+        if (!page_hooked_ || !page_model_.update || !page_model_.set_states) return;
         const auto list = Desired();
-        const int page_index = ParseIndex(PageGet("sel"), static_cast<int>(selected_));
-        selected_ = list.empty() ? 0 : static_cast<size_t>(std::clamp(page_index, 0, static_cast<int>(list.size()) - 1));
-        auto tree = SettingsTree();
+        selected_ = list.empty() ? 0 : SelectedIndex();
         const std::string sel = std::to_string(selected_);
-        tree.State("sel", sel);
-        const auto built = tree.Build();
-        if (page_model_.update(page_model_.context, SettingsPageId(), &built) != PULSE_OK) return;
         const PulseUiState state{View("sel"), View(sel)};
         (void)page_model_.set_states(page_model_.context, SettingsPageId(), &state, 1);
+
+        auto tree = SettingsTree();
+        tree.State("sel", sel).State("hint", Settings().Get("hint", ""));
+        tree.Command("add").Command("edit").Command("delete").Command("try");
+        const auto built = tree.Build();
+        (void)page_model_.update(page_model_.context, SettingsPageId(), &built);
     }
 
     // ---- edit dialog ------------------------------------------------------
@@ -337,8 +346,6 @@ private:
                     (void)Settings().Remove(cmdstore::KeyFor(removed));
                     (void)Settings().Set("index", cmdstore::JoinIds(list));
                     selected_ = list.empty() ? 0 : std::min(index, list.size() - 1);
-                    SyncCommands();
-                    RefreshPage();
                     Say(Text(Tr("已删除。工具栏上若已固定，请手动移除。", "已刪除。工具欄上若已固定，請手動移除。",
                                 "Deleted. Unpin it from the toolbar manually if it was pinned.")));
                 }, true);
@@ -446,6 +453,7 @@ private:
     std::string applied_;
     PulseUiModelV1 page_model_{};
     bool page_hooked_ = false;
+    std::string page_signature_;
     size_t selected_ = 0;
     std::string group_ = "自定义命令";
 };
