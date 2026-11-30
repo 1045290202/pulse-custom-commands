@@ -1,0 +1,33 @@
+cmake_minimum_required(VERSION 3.25)
+project(PulseCustomCommands LANGUAGES CXX)
+
+# Point this at <Pulse Native SDK>/sdk/native/include, either via
+# -DPULSE_SDK_INCLUDE=... or the PULSE_SDK_INCLUDE environment variable.
+set(PULSE_SDK_INCLUDE "" CACHE PATH "Public Pulse SDK include directory")
+if(NOT PULSE_SDK_INCLUDE AND DEFINED ENV{PULSE_SDK_INCLUDE})
+    set(PULSE_SDK_INCLUDE "$ENV{PULSE_SDK_INCLUDE}")
+endif()
+if(NOT PULSE_SDK_INCLUDE)
+    message(FATAL_ERROR "PULSE_SDK_INCLUDE is not set. Pass -DPULSE_SDK_INCLUDE=<SDK>/sdk/native/include")
+endif()
+
+add_library(local_customcommands SHARED plugin.cpp)
+target_include_directories(local_customcommands PRIVATE "${PULSE_SDK_INCLUDE}")
+target_compile_features(local_customcommands PRIVATE cxx_std_20)
+if(MSVC)
+    target_compile_options(local_customcommands PRIVATE /W4 /permissive- /utf-8 /EHsc)
+    set_target_properties(local_customcommands PROPERTIES MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>")
+endif()
+
+option(BUILD_STORE_TEST "Build the placeholder/persistence unit test" OFF)
+if(BUILD_STORE_TEST)
+    add_executable(store_test tests/store_test.cpp)
+    target_include_directories(store_test PRIVATE "${PULSE_SDK_INCLUDE}" "${CMAKE_CURRENT_SOURCE_DIR}")
+    target_compile_features(store_test PRIVATE cxx_std_20)
+    if(MSVC)
+        target_compile_options(store_test PRIVATE /W4 /permissive- /utf-8 /EHsc)
+        set_target_properties(store_test PROPERTIES MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>")
+    endif()
+    enable_testing()
+    add_test(NAME store_test COMMAND store_test)
+endif()

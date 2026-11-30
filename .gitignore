@@ -1,0 +1,11 @@
+build/
+build-*/
+.pulse-dev/
+*.obj
+*.pdb
+*.ilk
+*.exp
+*.lib
+*.exe
+*.dll
+*.pulse-ext
