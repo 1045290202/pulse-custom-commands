@@ -2,6 +2,7 @@
 // One settings key per command keeps every value inside the host's 1024-byte cap.
 #pragma once
 #include <pulse/app.hpp>
+#include "builtin_icons.h"
 #include <string>
 #include <vector>
 
@@ -19,6 +20,7 @@ struct CustomCommand {
     std::string exe;
     std::string args;
     bool toolbar = false;
+    std::string icon = "refresh";
 };
 
 inline std::vector<std::string> Split(std::string_view text, char sep) {
@@ -49,9 +51,9 @@ inline bool HasLineBreak(std::string_view text) {
     return text.find('\n') != std::string_view::npos || text.find('\r') != std::string_view::npos;
 }
 
-// title \n exe \n args \n toolbar
+// title \n exe \n args \n toolbar \n icon
 inline std::string Serialize(const CustomCommand& cmd) {
-    return cmd.title + "\n" + cmd.exe + "\n" + cmd.args + "\n" + (cmd.toolbar ? "1" : "0");
+    return cmd.title + "\n" + cmd.exe + "\n" + cmd.args + "\n" + (cmd.toolbar ? "1" : "0") + "\n" + cmd.icon;
 }
 
 inline bool Deserialize(std::string_view value, CustomCommand& out) {
@@ -61,6 +63,8 @@ inline bool Deserialize(std::string_view value, CustomCommand& out) {
     out.exe = parts[1];
     out.args = parts[2];
     out.toolbar = parts.size() > 3 && parts[3] == "1";
+    // Four-field values from older builds remain readable.
+    out.icon = parts.size() > 4 ? std::string(cmdicons::Normalize(parts[4])) : std::string(cmdicons::kDefault);
     return !out.title.empty() && !out.exe.empty();
 }
 

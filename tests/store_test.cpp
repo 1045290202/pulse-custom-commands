@@ -41,6 +41,7 @@ int main() {
     cmd.exe = "svn.exe";
     cmd.args = "update \"{dir}\"";
     cmd.toolbar = true;
+    cmd.icon = "download";
     const std::string blob = cmdstore::Serialize(cmd);
     cmdstore::CustomCommand back;
     back.id = cmd.id;
@@ -49,7 +50,20 @@ int main() {
     Check("round trip exe", back.exe, cmd.exe);
     Check("round trip args", back.args, cmd.args);
     CheckBool("round trip toolbar", back.toolbar, true);
+    Check("round trip icon", back.icon, cmd.icon);
     CheckBool("value within 1024 cap", blob.size() <= cmdstore::kMaxValueBytes, true);
+
+    cmdstore::CustomCommand legacy;
+    CheckBool("legacy four-field value accepted", cmdstore::Deserialize("old\napp.exe\n\n0", legacy), true);
+    Check("legacy value defaults icon", legacy.icon, "refresh");
+    cmdstore::CustomCommand invalid;
+    (void)cmdstore::Deserialize("bad\napp.exe\n\n0\nnot-an-icon", invalid);
+    Check("invalid icon falls back", invalid.icon, "refresh");
+    CheckBool("builtin icon count", cmdicons::kNames.size() == 68, true);
+    CheckBool("builtin icon valid", cmdicons::IsValid("download"), true);
+    CheckBool("builtin icon invalid", cmdicons::IsValid("not-an-icon"), false);
+    CheckBool("builtin icon index refresh", cmdicons::Index("refresh") == 37, true);
+    CheckBool("builtin icon index download", cmdicons::Index("download") == 57, true);
 
     cmdstore::CustomCommand plain = cmd;
     plain.toolbar = false;
