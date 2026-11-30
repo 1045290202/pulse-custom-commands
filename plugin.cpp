@@ -61,6 +61,7 @@ public:
         group_ = Text(Name());
         applied_.clear();
         editor_id_.clear();
+        editor_shown_ = false;
         SyncCommands();
         RefreshEditor();
     }
@@ -96,11 +97,11 @@ private:
                        "Every command shows in the context menu. Toolbar-flagged ones pin automatically; pin the rest with the pin icon on their menu row."))),
             Section("edit", Text(Tr("编辑", "編輯", "Edit")), {
                 TextField("f.title", Text(Tr("标题", "標題", "Title")), "f.title",
-                          Text(Tr("例如：SVN 更新当前目录", "例如：SVN 更新目前目錄", "e.g. SVN update folder"))),
+                          Text(Tr("菜单和工具栏按钮上显示的名字", "選單和工具欄按鈕上顯示的名稱", "Name shown in the menu and on the toolbar button"))),
                 TextField("f.exe", Text(Tr("程序", "程式", "Program")), "f.exe",
-                          Text(Tr("完整路径或 PATH 中的名字，例如 svn.exe", "完整路徑或 PATH 中的名字，例如 svn.exe", "Full path, or a name on PATH such as svn.exe"))),
+                          Text(Tr("要运行的程序，完整路径或 PATH 中的名字", "要執行的程式，完整路徑或 PATH 中的名稱", "Program to run: full path, or a name on PATH"))),
                 TextField("f.args", Text(Tr("参数", "參數", "Arguments")), "f.args",
-                          Text(Tr("例如：update \"{dir}\"", "例如：update \"{dir}\"", "e.g. update \"{dir}\"")),
+                          Text(Tr("传给程序的命令行参数", "傳給程式的命令列參數", "Command-line arguments passed to the program")),
                           Text(Tr("占位符：{dir} 当前目录，{path} 选中项路径，{name} 文件名，{stem} 去扩展名",
                                   "佔位符：{dir} 目前目錄，{path} 選取項路徑，{name} 檔名，{stem} 去副檔名",
                                   "Placeholders: {dir} folder, {path} selected path, {name} file name, {stem} name without extension"))),
@@ -132,8 +133,10 @@ private:
     // Loads one command into the editor fields.
     void ShowEditor(std::string id) {
         const auto list = Desired();
+        editor_shown_ = true;
         if (list.empty()) {
             editor_id_.clear();
+        editor_shown_ = false;
             editor_value_.clear();
             Put("cur", "");
             Put("cur.label", Text(Tr("还没有命令，点「新增」开始。", "還沒有命令，點「新增」開始。", "No commands yet. Press New to start.")));
@@ -165,7 +168,7 @@ private:
         std::string id = list.empty() ? std::string() : list.front().id;
         for (const auto& cmd : list) if (cmd.id == cur) { id = cur; break; }
         const std::string value = id.empty() ? std::string() : Settings().Get(cmdstore::KeyFor(id));
-        if (id == editor_id_ && value == editor_value_) return;
+        if (editor_shown_ && id == editor_id_ && value == editor_value_) return;
         ShowEditor(id);
     }
 
@@ -254,6 +257,7 @@ private:
         Put("index", cmdstore::JoinIds(list));
         Put("cur", list.empty() ? std::string() : list.front().id);
         editor_id_.clear();
+        editor_shown_ = false;
         SyncCommands();
         RefreshEditor();
         Say(Text(Tr("已删除。工具栏上若已固定，请手动移除。", "已刪除。工具欄上若已固定，請手動移除。", "Deleted. Unpin it from the toolbar manually if it was pinned.")));
@@ -363,6 +367,7 @@ private:
     bool has_commands_ = false;
     std::vector<Registered> live_;
     std::string applied_;
+    bool editor_shown_ = false;
     std::string editor_id_;
     std::string editor_value_;
     std::string group_ = "自定义命令";
