@@ -197,7 +197,7 @@ private:
         buttons.reserve(cmdicons::kNames.size());
         for (const auto name : cmdicons::kNames) {
             const std::string icon_name(name);
-            buttons.push_back(kit::IconButton("icon." + icon_name, "icon:" + icon_name, icon_name, "pick:" + icon_name));
+            buttons.push_back(kit::IconButton("icon." + icon_name, "icon:" + icon_name, icon_name, "pick." + icon_name));
         }
         ModelNode scroll(PULSE_UI_MODEL_SCROLL_VIEW, "icon.scroll");
         scroll.MinHeight(240).Int(&PulseUiModelNode::max_height, 240);
@@ -232,7 +232,7 @@ private:
             .State("icon", std::to_string(cmdicons::Index(cmd.icon)))
             .State("icon.preview", Format(Text(Tr("当前图标：{0}", "目前圖示：{0}", "Selected icon: {0}")), {cmd.icon}))
             .State("toolbar", cmd.toolbar ? "true" : "false");
-        for (const auto name : cmdicons::kNames) tree.Command("pick:" + std::string(name));
+        for (const auto name : cmdicons::kNames) tree.Command("pick." + std::string(name));
         return tree;
     }
 
@@ -250,7 +250,7 @@ private:
         if (shown != PULSE_OK) return;
         for (const auto name : cmdicons::kNames) {
             const std::string icon_name(name);
-            (void)Dialog().OnCommand("pick:" + icon_name, [this, icon_name](uint64_t, std::string_view) {
+            (void)Dialog().OnCommand("pick." + icon_name, [this, icon_name](uint64_t, std::string_view) {
                 (void)Dialog().SetState("icon", std::to_string(cmdicons::Index(icon_name)));
                 (void)Dialog().SetState("icon.preview",
                     Format(Text(Tr("当前图标：{0}", "目前圖示：{0}", "Selected icon: {0}")), {icon_name}));
