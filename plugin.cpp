@@ -5,6 +5,7 @@
 #ifndef NOMINMAX
 #define NOMINMAX
 #endif
+#include <windows.h>
 #include <pulse/app.hpp>
 #include <pulse/kit.hpp>
 #include <pulse/commands.h>
@@ -34,11 +35,14 @@ public:
         }
 
         // Declare button callbacks before the page is built: PageTree() collects
-        // page_handlers_ into the tree's command list.
+        // page_handlers_ into the tree's command list. Row actions are indexed by
+        // list position so the page can declare them all up front.
         OnSettingsCommand("add", [this] { AddCommand(); });
-        OnSettingsCommand("edit", [this] { EditCommand(); });
-        OnSettingsCommand("delete", [this] { DeleteCommand(); });
-        OnSettingsCommand("try", [this] { TrySelected(); });
+        for (size_t i = 0; i < cmdstore::kMaxCommands; ++i) {
+            OnSettingsCommand("edit." + std::to_string(i), [this, i] { EditAt(i); });
+            OnSettingsCommand("run." + std::to_string(i), [this, i] { RunAt(i); });
+            OnSettingsCommand("delete." + std::to_string(i), [this, i] { DeleteAt(i); });
+        }
 
         SettingsPage({
             Name(),
@@ -83,36 +87,111 @@ private:
     };
 
     // ---- settings page ----------------------------------------------------
+    static std::string ProgramName(std::string exe) {
+        if (exe.size() >= 2 && exe.front() == '"' && exe.back() == '"') exe = exe.substr(1, exe.size() - 2);
+        const size_t slash = exe.find_last_of("\\/");
+        if (slash != std::string::npos && slash + 1 < exe.size()) exe.erase(0, slash + 1);
+        return exe;
+    }
+
+    static std::string Clip(std::string_view text, size_t max_bytes) {
+        if (text.size() <= max_bytes) return std::string(text);
+        size_t cut = max_bytes > 3 ? max_bytes - 3 : max_bytes;
+        while (cut > 0 && (static_cast<unsigned char>(text[cut]) & 0xC0) == 0x80) --cut;
+        std::string out(text.substr(0, cut));
+        if (max_bytes >= 3) out += "…";
+        return out;
+    }
+
+    static bool ValidUtf8(std::string_view text) {
+        if (text.empty()) return true;
+        return MultiByteToWideChar(CP_UTF8, MB_ERR_INVALID_CHARS, text.data(),
+                                   static_cast<int>(text.size()), nullptr, 0) > 0;
+    }
+
+    std::string RowDetail(const cmdstore::CustomCommand& cmd) const {
+        std::string detail = ProgramName(cmd.exe);
+        if (!cmd.args.empty()) {
+            detail += "  ·  ";
+            detail += Clip(cmd.args, 90);
+        }
+        return detail;
+    }
+
+    // The host draws descriptor.detail under the title in the context menu.
+    // It rejects control characters and values over 160 bytes.
+    std::string MenuDetail(const cmdstore::CustomCommand& cmd) const {
+        std::string detail = ProgramName(cmd.exe);
+        if (!cmd.args.empty()) {
+            detail += ' ';
+            detail += cmd.args;
+        }
+        for (char& c : detail) {
+            const auto byte = static_cast<unsigned char>(c);
+            if (byte < 32 || byte == 127) c = ' ';
+        }
+        detail = Clip(detail, 160);
+        if (ValidUtf8(detail)) return detail;
+        detail = ProgramName(cmd.exe);
+        return ValidUtf8(detail) ? detail : std::string();
+    }
+
+    ModelNode CommandRow(const cmdstore::CustomCommand& cmd, size_t index) {
+        using namespace kit;
+        const std::string idx = std::to_string(index);
+        auto edit = IconButton("act.edit." + idx, "icon:rename", Text(Tr("编辑", "編輯", "Edit")), "edit." + idx);
+        auto run = IconButton("act.run." + idx, "icon:forward", Text(Tr("试运行", "試執行", "Test run")), "run." + idx);
+        auto remove = IconButton("act.delete." + idx, "icon:trash", Text(Tr("删除", "刪除", "Delete")), "delete." + idx);
+        for (auto* button : {&edit, &run, &remove}) button->MinWidth(34).MaxWidth(34);
+
+        std::vector<ModelNode> actions;
+        if (cmd.toolbar) {
+            actions.push_back(ModelNode(PULSE_UI_MODEL_TAG, "pin." + idx)
+                                  .Text(Text(Tr("已固定", "已固定", "Pinned")))
+                                  .Color("accent")
+                                  .MinWidth(62).MaxWidth(62));
+        }
+        actions.push_back(std::move(edit));
+        actions.push_back(std::move(run));
+        actions.push_back(std::move(remove));
+
+        ModelNode row(PULSE_UI_MODEL_SETTINGS_ROW, "cmd." + idx);
+        row.Text(cmd.title).Detail(RowDetail(cmd)).Glyph("icon:" + cmd.icon);
+        row.Children(std::move(actions));
+        return row;
+    }
+
     ModelTree SettingsTree() {
         using namespace kit;
+        auto heading = Heading("commands.title", Text(Tr("命令", "命令", "Commands")));
+        heading.Flex(1);
+
         std::vector<ModelNode> rows;
         const auto list = Desired();
-        selected_ = list.empty() ? 0 : std::min(selected_, list.size() - 1);
         if (list.empty()) {
             rows.push_back(Empty("list.empty", "icon:lines",
                                  Text(Tr("还没有命令", "還沒有命令", "No commands yet")),
                                  Text(Tr("点「新增」创建第一条。", "點「新增」建立第一筆。", "Press New to create one."))));
         } else {
-            std::vector<std::string> titles;
-            titles.reserve(list.size());
-            for (const auto& cmd : list) titles.push_back(cmd.title);
-            rows.push_back(ModelNode::ListBox("cmd.list", Text(Tr("已保存的命令", "已儲存的命令", "Saved commands")),
-                                              "sel", std::move(titles)).MinHeight(220));
+            for (size_t i = 0; i < list.size(); ++i) {
+                if (i) rows.push_back(Divider("cmd.sep." + std::to_string(i)));
+                rows.push_back(CommandRow(list[i], i));
+            }
         }
-        rows.push_back(Row("actions", {
-            PrimaryButton("add", Text(Tr("新增", "新增", "New")), "add", "icon:plus"),
-            Button("edit", Text(Tr("编辑", "編輯", "Edit")), "edit", "icon:rename"),
-            Button("try", Text(Tr("试运行", "試執行", "Test run")), "try", "icon:forward"),
-            DangerButton("delete", Text(Tr("删除", "刪除", "Delete")), "delete"),
-        }, 8));
-        rows.push_back(Caption("pin.hint",
-            Text(Tr("工具栏显示：在右键菜单的「自定义命令」子菜单里，点命令右侧的图钉。",
-                    "工具欄顯示：在右鍵選單的「自訂命令」子選單裡，點命令右側的圖釘。",
-                    "Toolbar: use the pin icon on the command's row in the Custom commands context submenu."))));
-        rows.push_back(Live("hint", "hint"));
         return ModelTree(Page("page", {
-            Section("commands", Text(Tr("命令", "命令", "Commands")), std::move(rows)),
-        })).State("sel", std::to_string(selected_));
+            Column("commands", {
+                Row("commands.head", {
+                    std::move(heading),
+                    PrimaryButton("add", Text(Tr("新增", "新增", "New")), "add", "icon:plus"),
+                }, 8),
+                Card("commands.card", std::move(rows)),
+            }, 6),
+            Caption("pin.hint",
+                Text(Tr("工具栏显示：在右键菜单的「自定义命令」子菜单里，点命令右侧的图钉。",
+                        "工具欄顯示：在右鍵選單的「自訂命令」子選單裡，點命令右側的圖釘。",
+                        "Toolbar: use the pin icon on the command's row in the Custom commands context submenu."))),
+            Live("hint", "hint"),
+        }));
     }
 
     std::vector<cmdstore::CustomCommand> Desired() { return cmdstore::Load(Settings()); }
@@ -131,19 +210,6 @@ private:
         page_hooked_ = true;
     }
 
-    std::string PageGet(std::string_view key) {
-        const uint64_t page = SettingsPageId();
-        if (!page_hooked_ || !page || !page_model_.get_state) return {};
-        uint32_t needed = 0;
-        if (page_model_.get_state(page_model_.context, page, View(key), nullptr, 0, &needed) != PULSE_OK) return {};
-        if (needed == 0) return {};
-        std::string buffer(needed + 1, '\0');
-        if (page_model_.get_state(page_model_.context, page, View(key), buffer.data(),
-                                  static_cast<uint32_t>(buffer.size()), &needed) != PULSE_OK) return {};
-        buffer.resize(needed);
-        return buffer;
-    }
-
     static int ParseIndex(std::string_view text, int fallback = 0) {
         if (text.empty()) return fallback;
         int value = 0;
@@ -155,15 +221,6 @@ private:
         return value;
     }
 
-    size_t SelectedIndex() {
-        const auto list = Desired();
-        if (list.empty()) { selected_ = 0; return 0; }
-        size_t index = static_cast<size_t>(std::max(0, ParseIndex(PageGet("sel"), static_cast<int>(selected_))));
-        if (index >= list.size()) index = list.size() - 1;
-        selected_ = index;
-        return index;
-    }
-
     void RefreshPageIfChanged() {
         const auto sig = Signature(Desired());
         if (sig == page_signature_) return;
@@ -171,17 +228,19 @@ private:
         RefreshPage();
     }
 
-    void RefreshPage() {
-        if (!page_hooked_ || !page_model_.update || !page_model_.set_states) return;
-        const auto list = Desired();
-        selected_ = list.empty() ? 0 : SelectedIndex();
-        const std::string sel = std::to_string(selected_);
-        const PulseUiState state{View("sel"), View(sel)};
-        (void)page_model_.set_states(page_model_.context, SettingsPageId(), &state, 1);
+    void DeclarePageCommands(ModelTree& tree) {
+        tree.Command("add");
+        for (size_t i = 0; i < cmdstore::kMaxCommands; ++i) {
+            const std::string idx = std::to_string(i);
+            tree.Command("edit." + idx).Command("run." + idx).Command("delete." + idx);
+        }
+    }
 
+    void RefreshPage() {
+        if (!page_hooked_ || !page_model_.update) return;
         auto tree = SettingsTree();
-        tree.State("sel", sel).State("hint", Settings().Get("hint", ""));
-        tree.Command("add").Command("edit").Command("delete").Command("try");
+        tree.State("hint", Settings().Get("hint", ""));
+        DeclarePageCommands(tree);
         const auto built = tree.Build();
         (void)page_model_.update(page_model_.context, SettingsPageId(), &built);
     }
@@ -269,13 +328,10 @@ private:
         OpenEditor(std::move(cmd), true);
     }
 
-    void EditCommand() {
+    void EditAt(size_t index) {
         const auto list = Desired();
-        if (list.empty()) {
-            Say(Text(Tr("先点「新增」创建一条命令。", "先點「新增」建立一條命令。", "Press New to create a command first.")));
-            return;
-        }
-        OpenEditor(list[SelectedIndex()], false);
+        if (index >= list.size()) return;
+        OpenEditor(list[index], false);
     }
 
     void SaveFromDialog(const cmdstore::CustomCommand& original, const DialogValues& values, bool is_new) {
@@ -332,29 +388,28 @@ private:
         (void)Settings().Set("index", cmdstore::JoinIds(list));
     }
 
-    void DeleteCommand() {
+    void DeleteAt(size_t index) {
         auto list = Desired();
-        if (list.empty()) return;
-        const size_t index = SelectedIndex();
-        const std::string removed = list[index].id;
-        const std::string title = list[index].title;
+        if (index >= list.size()) return;
+        const cmdstore::CustomCommand removed = list[index];
         list.erase(list.begin() + static_cast<std::ptrdiff_t>(index));
         Confirm(Tr("删除命令", "刪除命令", "Delete command"),
-                Format(Text(Tr("确定删除「{0}」吗？", "確定刪除「{0}」嗎？", "Delete \"{0}\"?")), {title}),
+                Format(Text(Tr("确定删除「{0}」吗？", "確定刪除「{0}」嗎？", "Delete \"{0}\"?")), {removed.title}),
                 Tr("删除", "刪除", "Delete"),
-                [this, list = std::move(list), removed, index]() {
-                    (void)Settings().Remove(cmdstore::KeyFor(removed));
+                [this, list = std::move(list), removed]() {
+                    (void)Settings().Remove(cmdstore::KeyFor(removed.id));
                     (void)Settings().Set("index", cmdstore::JoinIds(list));
-                    selected_ = list.empty() ? 0 : std::min(index, list.size() - 1);
-                    Say(Text(Tr("已删除。工具栏上若已固定，请手动移除。", "已刪除。工具欄上若已固定，請手動移除。",
-                                "Deleted. Unpin it from the toolbar manually if it was pinned.")));
+                    Say(removed.toolbar
+                            ? Text(Tr("已删除。工具栏上若已固定，请手动移除。", "已刪除。工具欄上若已固定，請手動移除。",
+                                      "Deleted. Unpin it from the toolbar manually if it was pinned."))
+                            : Text(Tr("已删除。", "已刪除。", "Deleted.")));
                 }, true);
     }
 
-    void TrySelected() {
+    void RunAt(size_t index) {
         const auto list = Desired();
-        if (list.empty()) return;
-        const auto cmd = list[SelectedIndex()];
+        if (index >= list.size()) return;
+        const auto cmd = list[index];
         const Selection selection = CurrentSelection().value_or(Selection{});
         Launch(cmd.title, cmd.exe, cmdstore::Expand(cmd.args, selection), selection.directory);
     }
@@ -393,11 +448,13 @@ private:
         }
     }
 
-    PulseCommandDescriptor Describe(const cmdstore::CustomCommand& cmd) const {
+    PulseCommandDescriptor Describe(const cmdstore::CustomCommand& cmd, std::string& detail) const {
+        detail = MenuDetail(cmd);
         PulseCommandDescriptor d{};
         d.size = sizeof(d);
         d.id = View(cmd.id);
         d.title = View(cmd.title);
+        d.detail = View(detail);
         d.icon = PULSE_ICON_REFRESH;
         d.icon_name = View(cmd.icon);
         d.kinds = PULSE_COMMAND_FILES | PULSE_COMMAND_DIRECTORIES | PULSE_COMMAND_BACKGROUND;
@@ -434,7 +491,8 @@ private:
         }
         for (const auto& cmd : list) {
             const auto existing = std::find_if(live_.begin(), live_.end(), [&](const Registered& l) { return l.spec.id == cmd.id; });
-            const auto descriptor = Describe(cmd);
+            std::string detail;
+            const auto descriptor = Describe(cmd, detail);
             if (existing != live_.end()) {
                 if (commands_.update_command(commands_.context, existing->handle, &descriptor) == PULSE_OK) existing->spec = cmd;
                 continue;
@@ -454,7 +512,6 @@ private:
     PulseUiModelV1 page_model_{};
     bool page_hooked_ = false;
     std::string page_signature_;
-    size_t selected_ = 0;
     std::string group_ = "自定义命令";
 };
 
